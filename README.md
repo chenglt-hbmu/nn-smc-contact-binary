@@ -1,8 +1,8 @@
-# NN-SMC sampler — minimal runnable extract
+# NN-SMC sampler — code and ZTF catalogue
 
-This directory is a self-contained extraction of the SMC sampling pipeline and a
-minimal `spot_test` configuration. It contains no survey or survey-derived data, run outputs,
-or test results.
+This repository contains the SMC sampling pipeline, a minimal `spot_test`
+configuration, and the machine-readable catalogue released with the paper. It
+does not include the survey photometry, the training library, or run outputs.
 
 ## Layout
 
@@ -17,6 +17,10 @@ spot_test/
   model/wd_one_layer_spot.py  # test forward model
   model/dnn_gband_forward_V1.pth
   data/dnn_synthetic_spot_observations3000.pkl
+catalogue/
+  catalogue.csv.xz            # 164,894-system ZTF contact-binary catalogue
+  read_catalogue.py           # reader that keeps object_id as a string
+  README.md                   # column definitions and caveats
 ```
 
 ## Install
@@ -66,3 +70,21 @@ The test configuration uses:
 - `../load_dnn_observations.py` and
   `../data/dnn_synthetic_spot_observations3000.pkl`
 - `output` as the default output directory
+
+## Catalogue
+
+`catalogue/catalogue.csv.xz` holds one row per contact-binary system (164,894
+rows, 34 columns) with posterior percentiles for the nine fitted parameters and
+the Gaia DR3 identifier. Read it without installing anything beyond pandas:
+
+```bash
+python catalogue/read_catalogue.py catalogue/catalogue.csv.xz
+```
+
+```python
+from catalogue.read_catalogue import read_catalogue
+df = read_catalogue("catalogue/catalogue.csv.xz")
+```
+
+See `catalogue/README.md` for the column definitions and caveats. The
+`object_id` column must be kept as text.
