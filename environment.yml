@@ -1,0 +1,14 @@
+name: smc-common
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12.7
+  - numpy=1.26.4
+  - matplotlib=3.10.8
+  - pyyaml=6.0.3
+  - tqdm=4.67.3
+  - corner=2.2.3
+  - pip
+  - pip:
+      - torch==2.9.0+cu128
+      - -e .

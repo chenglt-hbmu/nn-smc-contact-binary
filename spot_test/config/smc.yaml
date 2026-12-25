@@ -1,0 +1,153 @@
+# SMC parameter-estimation configuration (spot model)
+
+# Forward model
+forward_model:
+  script:  ../model/wd_one_layer_spot.py
+  load_function: load_model
+  checkpoint: ../model/dnn_gband_forward_V1.pth
+
+# Observations: synthetic test curves for the SMC demonstration
+observations:
+  script: ../load_dnn_observations.py
+  function_name: load_dnn_observations
+  path: ../data/dnn_synthetic_spot_observations3000.pkl
+  band: g
+  sigma_floor: 0.001  # floor on observation errors (combined in quadrature with model error)
+
+# Parameter space: 11 dimensions (9 stellar parameters + 2 bias parameters)
+parameter_space:
+  parameters:
+    # 0: Fill-out factor
+    - Fillout_factor:
+        range: [0.00001, 1.0]
+        prior: uniform
+
+    # 1: Mass ratio
+    - Mass_ratio:
+        range: [0.00001, 1.0]
+        prior: uniform
+
+    # 2: Inclination (degrees)
+    - Inclination:
+        range: [40.0, 90.0]
+        prior: uniform
+
+    # 3: Secondary-to-primary temperature ratio
+    - T_secondary:
+        range: [0.5, 1.5]
+        prior: uniform
+
+    # 4: Primary temperature (normalized value x 10000 K)
+    - t_primary:
+        range: [0.35, 1.0]
+        prior: uniform
+
+    # 5: Spot co-latitude (degrees)
+    - Spot_lat:
+        range: [0.04, 180.0]
+        prior: uniform
+
+    # 6: Spot longitude (degrees)
+    - Spot_lon:
+        range: [0.0, 360.0]
+        prior: uniform
+        period: 360
+
+    # 7: Spot angular radius (degrees)
+    - Spot_radius:
+        range: [0.005, 30.0]
+        prior: uniform
+
+    # 8: Spot temperature factor
+    - Spot_temp_factor:
+        range: [0.6, 1.0]
+        prior: uniform
+
+    # 9: Phase offset
+    - x_bias:
+        range: [-0.1, 0.1]
+        prior: uniform
+
+    # 10: Magnitude offset
+    - y_bias:
+        range: [-0.05, 0.05]
+        prior: uniform
+
+# Gaussian constraint on the primary temperature
+box_constraints:
+  - param: t_primary
+    tolerance: 0.01
+    enabled: true
+
+# SMC sampler configuration
+sampler:
+  # Number of particles
+  n_particles: 10000
+  # Random seed for reproducibility
+  random_seed: 42
+  # Metropolis-Hastings moves per temperature step
+  mh_steps_per_temp: 60
+  # Resampling scheme: systematic or multinomial
+  resample_method: systematic
+  # Evaluate the uniqueness diagnostic every N temperature steps.
+  # 5 skips four of every five diagnostic steps and does not consume RNG.
+  diagnostics_every: 5
+  # Use CUDA AMP (fp16) for forward-model inference. The network output is a
+  # normalized light curve, and the parameter ranges are well within fp16
+  # dynamic range. Set false only for debugging or strict bit reproducibility
+  # (falls back to fp32).
+  enable_amp: true
+  temperature:
+    # Target inverse temperature beta: anneal from 0 (prior) to 1.0 (posterior)
+    target: 1.0
+    # Maximum number of temperature steps before forced termination
+    max_steps: 150
+    # Target ESS ratio; controls the bisection step size
+    target_ess_ratio: 0.75
+    # Maximum beta increment per temperature step
+    max_beta_step: 0.3
+    # Bisection stopping tolerance on ESS change
+    tolerance: 0.01
+    # Maximum bisection iterations
+    max_iterations: 100
+  # MH adaptation policy:
+  #   fixed         : fixed mh_steps_per_temp
+  #   adaptive_stop : data-dependent early stopping
+  #   cap_adapt     : fixed MH steps with adaptive beta-step cap
+  #   hybrid        : adaptive early stopping combined with beta-step cap
+  mh:
+    policy: cap_adapt
+    # Low-level primitives; inconsistent settings with policy raise a validation error
+    adaptive: false                    # keep fixed MH steps (exact pi^beta invariance)
+    mixing_beta_cap_floor: 0.05        # lower bound on the beta-step cap
+    tol_mix: 0.10                      # drift threshold in sigma-normalized units
+    cap_floor_patience: 5              # steps at the floor before recording cap_floor_stuck
+    # Beta-cap controller gains (shrink quickly, recover slowly)
+    cap_shrink_factor: 2.0             # divide the cap by this factor on excess drift
+    cap_growth_factor: 1.0             # multiply the cap by this factor after passing
+    cap_growth_patience: 3             # consecutive passing steps before recovery
+  # Multi-replica consistency: independent seeds and temperature ladders,
+  # checked with a weighted R-hat gate; passing replicas are pooled.
+  # on_fail=rerun_strict retries with a stricter (halved) max_beta_step.
+  replicates: 2
+  consistency:
+    rhat_threshold: 1.15
+    pool: true
+    on_fail: rerun_strict
+  # Object-level concurrency: max_objects = 1 is fully serial. Values > 1
+  # require NVIDIA MPS for real speed-up; the current release runs serially.
+  concurrency:
+    max_objects: 1
+    auto_scale_by_memory: true  # scale down K from measured per-object memory
+    memory_fraction: 0.6        # fraction of device memory available to the sampler
+  # Fix kernel selection for strict bit reproducibility.
+  strict_determinism: false
+
+# Output configuration
+output:
+  dir:  output
+  checkpoint_interval: 50
+  # Generate corner and light-curve comparison plots. Enabling plots forces
+  # object-level concurrency to 1 because only the parent process holds the
+  # final particle sample.
+  plot_enabled: true
